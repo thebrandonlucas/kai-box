@@ -2,27 +2,28 @@
 # at the root of the box's site: https://acme-box.tail1234.ts.net/. The
 # Kaifile takes Liton's module from its flake and gives the site to it:
 #
-#   Input("liton", "github:thebrandonlucas/liton/v0.1.0"),
+#   Input("liton", "github:thebrandonlucas/liton/<rev>"),
 #   ...
 #   Services([Caddy([Site(site, ReverseProxy("127.0.0.1:8095"))])]),
 #   InputModules("liton", ["nix/module.nix"]),
 #   InputModules("kai-box", [..., "liton.nix"]),
 #
 # and boxes/box.nix names the customer's setup, which its Litonfile.roc
-# evaluates to, and the owner's key:
+# evaluates to, and the name passkeys are for:
 #
 #   kaiBox.liton.setupFile = ../liton.setup.json;
-#   kaiBox.liton.owner = lib.trim (builtins.readFile ../aion/liton-owner);
+#   services.liton.rpId = config.kaiBox.routes.site;
 #
 # The daemon listens on 127.0.0.1 alone, so only Caddy, on the tailnet,
 # reaches it; it answers the site's name and requires a paired device.
-# The owner is the operator's key in this box's rooms, an operator who
-# can't be removed; it is added to the setup here, so the template names
-# no one. Until it is set, the operator pairs as one with `liton pair`.
+# Liton 0.2 and later make the owner, an operator who can't be removed,
+# at the daemon's first start, and ignore kaiBox.liton.owner, which only
+# Liton 0.1 reads: there it is the operator's key, added to the setup here.
 #
 # Liton keeps its rooms, people and devices in /var/lib/liton/liton.db.
 # Before each backup it is dumped, consistently, to /data/backup/liton.sql,
-# which the restore test requires; kai-box-status gives liton's state.
+# which the restore test requires and kai-box-restore rebuilds the
+# database from; kai-box-status gives liton's state.
 #
 # Root's shell has LITON_DB and LITON_URL set, so `liton pair` writes a
 # pairing code into the daemon's database and prints a link on the site.
@@ -77,6 +78,9 @@ in
     environment.systemPackages = [ pkgs.sqlite ];
 
     kaiBox.backup.dumps."liton.sql" = "${pkgs.sqlite}/bin/sqlite3 -readonly ${database} .dump";
+    # Its state directory is a DynamicUser's, under /var/lib/private.
+    kaiBox.backup.services.liton = [ "/var/lib/private/liton" ];
+    kaiBox.backup.loads."liton.sql" = "rm -f ${database} ${database}-wal ${database}-shm && ${pkgs.sqlite}/bin/sqlite3 ${database} && chown --reference=/var/lib/private/liton ${database}";
     kaiBox.status.services = [ "liton" ];
     environment.etc."kai/status.d/liton.json".text = builtins.toJSON {
       version = liton.package.version;

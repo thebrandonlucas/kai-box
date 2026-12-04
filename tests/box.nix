@@ -4,18 +4,18 @@
 #
 #   nix-build tests/box.nix --arg pkgs 'import <nixpkgs> { }'
 #
-# kai's agenix secrets are files in /etc here, Healthchecks is not there
-# (its pings fail, which must not matter) and Caddy's site has a
+# kai's agenix secrets are files in /etc here, without Healthchecks', as
+# the template declares none, so nothing pings, and Caddy's site has a
 # certificate of its own CA rather than Tailscale's.
 { pkgs }:
 let
   site = "box.tail0000.ts.net";
-  # Liton's module, from the release the Kaifile's Input pins.
+  # Liton's module, from the commit the Kaifile's Input pins, and the
+  # build client/liton-build.nix names, which must be in the Nix store.
   liton = builtins.fetchTarball {
-    url = "https://github.com/thebrandonlucas/liton/archive/v0.1.0.tar.gz";
-    sha256 = "0aqfdh907mcmisxlrch2wjm00hja4j3wfrflzr145r8ylv9lcass";
+    url = "https://github.com/thebrandonlucas/liton/archive/f8895f0a7c16393d656ed8f95eb327811fe1cc2b.tar.gz";
+    sha256 = "0rsh5nis25bmy5l3rw4gwlp1qz3x23kr5kdiw830ff2igkgmqwgi";
   };
-  owner = lib.concatStrings (lib.replicate 32 "ab");
   inherit (pkgs) lib;
   secrets = { lib, ... }: {
     options.age.secrets = lib.mkOption {
@@ -25,12 +25,10 @@ let
       default = { };
     };
     config = {
-      age.secrets = lib.genAttrs [ "restic-env" "restic-password" "healthchecks-url" "healthchecks-ping-key" ] (_: { });
+      age.secrets = lib.genAttrs [ "restic-env" "restic-password" ] (_: { });
       environment.etc = {
         "test-secrets/restic-env".text = "RESTIC_REPOSITORY=/var/backup-repo\n";
         "test-secrets/restic-password".text = "test\n";
-        "test-secrets/healthchecks-url".text = "http://192.168.1.2:9/ping";
-        "test-secrets/healthchecks-ping-key".text = "key";
       };
     };
   };
@@ -86,7 +84,8 @@ pkgs.testers.runNixOSTest {
     };
     networking.hosts."127.0.0.1" = [ site ];
     kaiBox.routes.site = site;
-    kaiBox.liton = { setupFile = ../client/liton.setup.json; inherit owner; };
+    kaiBox.liton.setupFile = ../client/liton.setup.json;
+    services.liton.package = pkgs.callPackage ../client/pkgs/liton.nix { };
     kaiBox.projects = {
       web = { memory = 256; cpus = 1; address = "10.77.0.2"; port = 8080; config = web "web" 8080; };
       fetch = { memory = 256; cpus = 1; address = "10.77.0.3"; egress = "any"; config = web "fetch" 8081; };
@@ -156,7 +155,7 @@ pkgs.testers.runNixOSTest {
         ).strip()
         box.succeed(f"curl -skf -H 'Authorization: Bearer {token}' https://${site}/liton/v1/manifest | jq -e '.access.role == \"operator\"'")
         setup = box.succeed("systemctl show -P Environment liton | tr ' ' '\\n' | sed -n 's/^LITON_SETUP=//p'").strip()
-        box.succeed(f"jq -e '.owner == \"${owner}\" and ([.roles[].name] == [\"admin\", \"staff\", \"agent\"])' {setup}")
+        box.succeed(f"jq -e '[.roles[].name] == [\"admin\", \"staff\", \"agent\", \"vendor\", \"clerk\"] and .projects == [{{\"name\": \"Feedback\", \"prefix\": \"FB\"}}]' {setup}")
 
     with subtest("Caddy serves a project with a port under /NAME/"):
         box.wait_for_unit("caddy.service")
@@ -188,5 +187,21 @@ pkgs.testers.runNixOSTest {
         box.succeed("restic-b2 ls latest | grep -x /var/lib/kai/guests/web/from-container")
         box.succeed("restic-b2 ls latest | grep -x /data/backup/liton.sql")
         box.succeed("grep -q 'CREATE TABLE' /data/backup/liton.sql")
+
+    with subtest("kai-box-restore puts the snapshot back over a fresh state"):
+        box.succeed("rm /var/lib/kai/guests/web/from-container && touch /var/lib/kai/guests/web/after-backup")
+        box.succeed("systemctl stop liton && rm -f /var/lib/private/liton/liton.db* && systemctl start liton")
+        box.wait_until_succeeds(f"curl -sk -o /dev/null -w '%{{http_code}}' -H 'Authorization: Bearer {token}' https://${site}/liton/v1/manifest | grep -x 401", timeout=60)
+        print(box.succeed("kai-box-restore latest"))
+        box.succeed("test -e /var/lib/kai/guests/web/from-container -a ! -e /var/lib/kai/guests/web/after-backup")
+        box.succeed("systemctl is-active liton container@web container@fetch")
+        box.wait_until_succeeds(f"curl -skf -H 'Authorization: Bearer {token}' https://${site}/liton/v1/manifest", timeout=60)
+        box.wait_until_succeeds("curl -skf https://${site}/web/ | grep 'hello from web'", timeout=60)
+
+    with subtest("without Healthchecks nothing pings and the status isn't pushed"):
+        box.fail("journalctl | grep 'could not ping'")
+        box.fail("systemctl cat kai-status-push.timer")
+        box.succeed("systemctl start kai-status-push")
+        box.fail("journalctl | grep 'could not ping'")
   '';
 }

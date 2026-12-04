@@ -159,6 +159,7 @@ in
       kaiBox.routes.paths = lib.mapAttrs' (name: p:
         lib.nameValuePair "/${name}" "${p.address}:${toString p.port}") routed;
       kaiBox.backup.required = lib.mapAttrsToList (name: _: dataDir name) projects;
+      kaiBox.backup.services = lib.mapAttrs' (name: _: lib.nameValuePair "container@${name}" [ ]) projects;
 
       environment.etc."kai/guests.json".text = builtins.toJSON (lib.mapAttrsToList (name: p: {
         inherit name;

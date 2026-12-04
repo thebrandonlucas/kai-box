@@ -1,8 +1,15 @@
 # Pings the operator's Healthchecks, which alerts when a box's checks fail
 # or stop arriving. Each check is named by slug, <hostname>-<what>, under
 # one project's ping key, and created on its first ping, so a new box needs
-# nothing made by hand. The URL (such as https://hc.example.com/ping) and
-# the key are the healthchecks-url and healthchecks-ping-key secrets.
+# nothing made by hand. The URL (such as https://hc-ping.com) and the key
+# are the healthchecks-url and healthchecks-ping-key secrets.
+#
+# It is optional: kaiBox.healthchecks.enable is on when the Kaifile
+# declares the healthchecks-url secret, and off otherwise. Off,
+# kai-box-ping discards what it is given and says nothing, and status.nix
+# doesn't push the status, so a box without Healthchecks installs, backs up
+# and restore-tests cleanly. Turning it on later is declaring both secrets
+# and setting them (ONBOARDING.md, Later).
 #
 # backup.nix and status.nix import this; config.kaiBox.healthchecks.ping
 # is the command they run:
@@ -14,7 +21,14 @@
 { config, lib, pkgs, ... }:
 let
   cfg = config.kaiBox.healthchecks;
-  ping = pkgs.writeShellApplication {
+  ping = if cfg.enable then on else off;
+  off = pkgs.writeShellApplication {
+    name = "kai-box-ping";
+    runtimeInputs = [ pkgs.coreutils ];
+    # Read the body all the same, so a writer never fails on a closed pipe.
+    text = "cat >/dev/null";
+  };
+  on = pkgs.writeShellApplication {
     name = "kai-box-ping";
     runtimeInputs = [ pkgs.curl pkgs.coreutils ];
     text = ''
@@ -33,6 +47,12 @@ let
 in
 {
   options.kaiBox.healthchecks = {
+    enable = lib.mkOption {
+      type = lib.types.bool;
+      default = (config.age.secrets or { }) ? "healthchecks-url";
+      defaultText = lib.literalExpression ''config.age.secrets ? "healthchecks-url"'';
+      description = "Whether to ping Healthchecks; on when the Kaifile declares the healthchecks-url secret.";
+    };
     urlFile = lib.mkOption {
       type = lib.types.str;
       default = config.age.secrets."healthchecks-url".path;

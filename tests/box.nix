@@ -155,7 +155,7 @@ pkgs.testers.runNixOSTest {
         ).strip()
         box.succeed(f"curl -skf -H 'Authorization: Bearer {token}' https://${site}/liton/v1/manifest | jq -e '.access.role == \"operator\"'")
         setup = box.succeed("systemctl show -P Environment liton | tr ' ' '\\n' | sed -n 's/^LITON_SETUP=//p'").strip()
-        box.succeed(f"jq -e '[.roles[].name] == [\"admin\", \"staff\", \"agent\", \"vendor\", \"clerk\"] and .projects == [{\"name\": \"Feedback\", \"prefix\": \"FB\"}]' {setup}")
+        box.succeed(f"jq -e '[.roles[].name] == [\"admin\", \"staff\", \"agent\", \"vendor\", \"clerk\"] and .projects == [{{\"name\": \"Feedback\", \"prefix\": \"FB\"}}]' {setup}")
 
     with subtest("Caddy serves a project with a port under /NAME/"):
         box.wait_for_unit("caddy.service")

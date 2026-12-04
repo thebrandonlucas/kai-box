@@ -188,5 +188,15 @@ pkgs.testers.runNixOSTest {
         box.succeed("restic-b2 ls latest | grep -x /var/lib/kai/guests/web/from-container")
         box.succeed("restic-b2 ls latest | grep -x /data/backup/liton.sql")
         box.succeed("grep -q 'CREATE TABLE' /data/backup/liton.sql")
+
+    with subtest("kai-box-restore puts the snapshot back over a fresh state"):
+        box.succeed("rm /var/lib/kai/guests/web/from-container && touch /var/lib/kai/guests/web/after-backup")
+        box.succeed("systemctl stop liton && rm -f /var/lib/private/liton/liton.db* && systemctl start liton")
+        box.wait_until_succeeds(f"curl -sk -o /dev/null -w '%{{http_code}}' -H 'Authorization: Bearer {token}' https://${site}/liton/v1/manifest | grep -x 401", timeout=60)
+        print(box.succeed("kai-box-restore latest"))
+        box.succeed("test -e /var/lib/kai/guests/web/from-container -a ! -e /var/lib/kai/guests/web/after-backup")
+        box.succeed("systemctl is-active liton container@web container@fetch")
+        box.wait_until_succeeds(f"curl -skf -H 'Authorization: Bearer {token}' https://${site}/liton/v1/manifest", timeout=60)
+        box.wait_until_succeeds("curl -skf https://${site}/web/ | grep 'hello from web'", timeout=60)
   '';
 }

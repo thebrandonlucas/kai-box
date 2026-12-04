@@ -10,12 +10,12 @@
 { pkgs }:
 let
   site = "box.tail0000.ts.net";
-  # Liton's module, from the release the Kaifile's Input pins.
+  # Liton's module, from the commit the Kaifile's Input pins, and the
+  # build client/liton-build.nix names, which must be in the Nix store.
   liton = builtins.fetchTarball {
-    url = "https://github.com/thebrandonlucas/liton/archive/v0.1.0.tar.gz";
-    sha256 = "0aqfdh907mcmisxlrch2wjm00hja4j3wfrflzr145r8ylv9lcass";
+    url = "https://github.com/thebrandonlucas/liton/archive/f8895f0a7c16393d656ed8f95eb327811fe1cc2b.tar.gz";
+    sha256 = "0rsh5nis25bmy5l3rw4gwlp1qz3x23kr5kdiw830ff2igkgmqwgi";
   };
-  owner = lib.concatStrings (lib.replicate 32 "ab");
   inherit (pkgs) lib;
   secrets = { lib, ... }: {
     options.age.secrets = lib.mkOption {
@@ -86,7 +86,8 @@ pkgs.testers.runNixOSTest {
     };
     networking.hosts."127.0.0.1" = [ site ];
     kaiBox.routes.site = site;
-    kaiBox.liton = { setupFile = ../client/liton.setup.json; inherit owner; };
+    kaiBox.liton.setupFile = ../client/liton.setup.json;
+    services.liton.package = pkgs.callPackage ../client/pkgs/liton.nix { };
     kaiBox.projects = {
       web = { memory = 256; cpus = 1; address = "10.77.0.2"; port = 8080; config = web "web" 8080; };
       fetch = { memory = 256; cpus = 1; address = "10.77.0.3"; egress = "any"; config = web "fetch" 8081; };
@@ -156,7 +157,7 @@ pkgs.testers.runNixOSTest {
         ).strip()
         box.succeed(f"curl -skf -H 'Authorization: Bearer {token}' https://${site}/liton/v1/manifest | jq -e '.access.role == \"operator\"'")
         setup = box.succeed("systemctl show -P Environment liton | tr ' ' '\\n' | sed -n 's/^LITON_SETUP=//p'").strip()
-        box.succeed(f"jq -e '.owner == \"${owner}\" and ([.roles[].name] == [\"admin\", \"staff\", \"agent\"])' {setup}")
+        box.succeed(f"jq -e '[.roles[].name] == [\"admin\", \"staff\", \"agent\", \"vendor\", \"clerk\"] and .projects == [{\"name\": \"Feedback\", \"prefix\": \"FB\"}]' {setup}")
 
     with subtest("Caddy serves a project with a port under /NAME/"):
         box.wait_for_unit("caddy.service")

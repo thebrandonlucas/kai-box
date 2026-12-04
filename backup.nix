@@ -29,6 +29,13 @@
 #   every required path there. It writes restore-test-NAME.json, pings
 #   <hostname>-restore-test-NAME the same way, and fails, leaving the
 #   system degraded, when any check does.
+#
+# kai-box-restore SNAPSHOT puts a b2 snapshot back on a new box, such as
+# `latest` after `aion customer restore`. It stops kaiBox.backup.services,
+# replaces /var/lib/kai, /data and the services' own paths with the
+# snapshot's, runs each of kaiBox.backup.loads on its dump, and starts the
+# services again. The rest of the box's state, its tailnet node included,
+# stays the new box's own.
 { config, lib, pkgs, ... }:
 let
   cfg = config.kaiBox.backup;
@@ -65,6 +72,33 @@ let
       RESTIC_PASSWORD_FILE = toString backup.passwordFile;
     }
     // { RESTIC_CACHE_DIR = "/var/cache/kai-restore-test"; };
+  restored = [ "/var/lib/kai" "/data" ] ++ lib.concatLists (lib.attrValues cfg.services);
+  restore = pkgs.writeShellApplication {
+    name = "kai-box-restore";
+    runtimeInputs = [ pkgs.coreutils pkgs.findutils pkgs.jq config.systemd.package ];
+    text = ''
+      if [ $# -ne 1 ]; then
+        echo "usage: kai-box-restore SNAPSHOT, latest or an ID from restic-b2 snapshots" >&2
+        echo "Replaces ${lib.concatStringsSep " " restored} with the snapshot's." >&2
+        exit 2
+      fi
+      restic=/run/current-system/sw/bin/restic-b2
+      snapshot=$("$restic" snapshots --json "$1" | jq -er '.[0] | select(. != null) | "\(.id) \(.time)"')
+      read -r id time <<<"$snapshot"
+      echo "restoring snapshot ''${id:0:8} of $time"
+      units=(${lib.escapeShellArgs (lib.attrNames cfg.services)})
+      if [ ''${#units[@]} -gt 0 ]; then systemctl stop "''${units[@]}"; fi
+      for path in ${lib.escapeShellArgs restored}; do
+        if [ -d "$path" ]; then find "$path" -mindepth 1 -delete; fi
+      done
+      "$restic" restore "$id" --target / ${lib.concatMapStringsSep " " (path: "--include ${lib.escapeShellArg path}") restored}
+    '' + lib.concatStrings (lib.mapAttrsToList (dump: load: ''
+      { ${load}; } < ${lib.escapeShellArg "${dumpDir}/${dump}"}
+    '') cfg.loads) + ''
+      if [ ''${#units[@]} -gt 0 ]; then systemctl start "''${units[@]}"; fi
+      echo "restored snapshot ''${id:0:8} of $time"
+    '';
+  };
   restoreTest = name: backup: {
     description = "Restore test of backup ${name}";
     path = [ backup.package pkgs.coreutils ];
@@ -146,6 +180,27 @@ in
       default = [ ];
       description = "Paths every snapshot must hold, which the restore test restores and checks. projects.nix adds each project's data.";
     };
+    services = lib.mkOption {
+      type = lib.types.attrsOf (lib.types.listOf (lib.types.strMatching "/[A-Za-z0-9._/-]+"));
+      default = { };
+      example = { paseo = [ "/var/lib/paseo" ]; };
+      description = ''
+        Each service that keeps what the backup saves, with its paths
+        outside /var/lib/kai and /data. kai-box-restore stops them while it
+        restores. liton.nix adds liton and projects.nix each project's
+        container.
+      '';
+    };
+    loads = lib.mkOption {
+      type = lib.types.attrsOf lib.types.str;
+      default = { };
+      example = { "crm.sql" = "rm -f /var/lib/crm/crm.db && \${pkgs.sqlite}/bin/sqlite3 /var/lib/crm/crm.db"; };
+      description = ''
+        For a dump of kaiBox.backup.dumps, a command kai-box-restore runs on
+        the restored dump as standard input, with the services stopped, to
+        rebuild what was dumped from its consistent copy.
+      '';
+    };
     maxAgeHours = lib.mkOption {
       type = lib.types.ints.positive;
       default = 48;
@@ -174,6 +229,7 @@ in
         assertion = builtins.match "[A-Za-z0-9_][A-Za-z0-9._-]*" dump != null;
         message = "kaiBox.backup.dumps.\"${dump}\": a dump's name is a file name of letters, digits and ._-";
       }) (lib.attrNames dumps);
+      environment.systemPackages = [ restore ];
       systemd.tmpfiles.rules = [
         "d /var/lib/kai 0755 root root -"
         "d ${dumpDir} 0700 root root -"

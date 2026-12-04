@@ -22,7 +22,8 @@
 #
 # Liton keeps its rooms, people and devices in /var/lib/liton/liton.db.
 # Before each backup it is dumped, consistently, to /data/backup/liton.sql,
-# which the restore test requires; kai-box-status gives liton's state.
+# which the restore test requires and kai-box-restore rebuilds the
+# database from; kai-box-status gives liton's state.
 #
 # Root's shell has LITON_DB and LITON_URL set, so `liton pair` writes a
 # pairing code into the daemon's database and prints a link on the site.
@@ -77,6 +78,9 @@ in
     environment.systemPackages = [ pkgs.sqlite ];
 
     kaiBox.backup.dumps."liton.sql" = "${pkgs.sqlite}/bin/sqlite3 -readonly ${database} .dump";
+    # Its state directory is a DynamicUser's, under /var/lib/private.
+    kaiBox.backup.services.liton = [ "/var/lib/private/liton" ];
+    kaiBox.backup.loads."liton.sql" = "rm -f ${database} ${database}-wal ${database}-shm && ${pkgs.sqlite}/bin/sqlite3 ${database} && chown --reference=/var/lib/private/liton ${database}";
     kaiBox.status.services = [ "liton" ];
     environment.etc."kai/status.d/liton.json".text = builtins.toJSON {
       version = liton.package.version;

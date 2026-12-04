@@ -21,6 +21,10 @@ in
   };
   users.groups.paseo = { };
 
+  # The workspaces and Paseo's sessions are backed up with the rest of
+  # /var/lib; kai-box-restore stops Paseo while it puts them back.
+  kaiBox.backup.services.paseo = [ home ];
+
   # The office's workspace, the folder its agents read.
   systemd.tmpfiles.rules = [
     "d ${home} 0750 paseo paseo -"

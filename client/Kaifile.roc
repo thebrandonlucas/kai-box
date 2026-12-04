@@ -68,8 +68,10 @@ kaifile = Kaifile.new([
 						Secret("root-password-hash", []),
 						Secret("restic-env", []),
 						Secret("restic-password", []),
-						Secret("healthchecks-url", []),
-						Secret("healthchecks-ping-key", []),
+						# Healthchecks is optional: declaring these two turns its pings
+						# on (kai-box's healthchecks.nix; ONBOARDING.md, Later).
+						# Secret("healthchecks-url", []),
+						# Secret("healthchecks-ping-key", []),
 						# The Anthropic key Paseo's agents use, for room agents.
 						Secret("anthropic-api-key", []),
 						# PASEO_PASSWORD=…, which Liton reaches Paseo with.

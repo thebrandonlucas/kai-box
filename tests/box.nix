@@ -4,8 +4,8 @@
 #
 #   nix-build tests/box.nix --arg pkgs 'import <nixpkgs> { }'
 #
-# kai's agenix secrets are files in /etc here, Healthchecks is not there
-# (its pings fail, which must not matter) and Caddy's site has a
+# kai's agenix secrets are files in /etc here, without Healthchecks', as
+# the template declares none, so nothing pings, and Caddy's site has a
 # certificate of its own CA rather than Tailscale's.
 { pkgs }:
 let
@@ -25,12 +25,10 @@ let
       default = { };
     };
     config = {
-      age.secrets = lib.genAttrs [ "restic-env" "restic-password" "healthchecks-url" "healthchecks-ping-key" ] (_: { });
+      age.secrets = lib.genAttrs [ "restic-env" "restic-password" ] (_: { });
       environment.etc = {
         "test-secrets/restic-env".text = "RESTIC_REPOSITORY=/var/backup-repo\n";
         "test-secrets/restic-password".text = "test\n";
-        "test-secrets/healthchecks-url".text = "http://192.168.1.2:9/ping";
-        "test-secrets/healthchecks-ping-key".text = "key";
       };
     };
   };
@@ -189,5 +187,11 @@ pkgs.testers.runNixOSTest {
         box.succeed("restic-b2 ls latest | grep -x /var/lib/kai/guests/web/from-container")
         box.succeed("restic-b2 ls latest | grep -x /data/backup/liton.sql")
         box.succeed("grep -q 'CREATE TABLE' /data/backup/liton.sql")
+
+    with subtest("without Healthchecks nothing pings and the status isn't pushed"):
+        box.fail("journalctl | grep 'could not ping'")
+        box.fail("systemctl cat kai-status-push.timer")
+        box.succeed("systemctl start kai-status-push")
+        box.fail("journalctl | grep 'could not ping'")
   '';
 }

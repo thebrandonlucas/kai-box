@@ -2,7 +2,8 @@
 # kaiBox.status.interval, as the body of a ping to check <hostname>-status,
 # which Healthchecks keeps. A box with a problem (a failed unit, a system
 # not running, a disk fuller than kaiBox.status.diskPercent) pings /fail,
-# so Healthchecks alerts; so does one that stops pinging.
+# so Healthchecks alerts; so does one that stops pinging. Without
+# Healthchecks (healthchecks.nix) nothing is pushed.
 #
 # kai-box-status prints the document, on the box too:
 #
@@ -145,7 +146,9 @@ in
         fi
       '';
     };
-    systemd.timers.kai-status-push = {
+    # Without Healthchecks there is nowhere to push to; kai-box-status
+    # still prints the status on the box.
+    systemd.timers.kai-status-push = lib.mkIf config.kaiBox.healthchecks.enable {
       wantedBy = [ "timers.target" ];
       timerConfig = {
         OnBootSec = "2min";

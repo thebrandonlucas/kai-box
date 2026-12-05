@@ -64,7 +64,8 @@ pkgs.testers.runNixOSTest {
     ];
     # kai passes its flake's inputs; status.nix reads kai-box's revision.
     _module.args.inputs = { };
-    virtualisation.memorySize = 2048;
+    # Liton's speech engine takes about 1.2 GB of it.
+    virtualisation.memorySize = 4096;
     # Containers bind /nix/store with an idmapped mount, which neither the
     # default virtiofs store nor an erofs store image allows: the box is
     # installed on an ext4 disk, as a Vultr box is.
@@ -165,6 +166,18 @@ pkgs.testers.runNixOSTest {
         for given in [vendor, again]:
             box.succeed(f"curl -skf -H 'Authorization: Bearer {given}' https://${site}/liton/v1/manifest | jq -e '.access.role == \"vendor\"'")
         box.succeed("test \"$(sqlite3 /var/lib/liton/liton.db \"SELECT count(*) FROM persons WHERE role = 'vendor';\")\" = 2")
+
+    with subtest("dictation's speech engine is ready for Liton, and answers this machine alone"):
+        box.wait_for_unit("liton-speech.service")
+        box.wait_until_succeeds("timeout 2 bash -c 'echo > /dev/tcp/127.0.0.1/6006'", timeout=120)
+        # The box's own address on the network, which the firewall would let in.
+        box.fail("timeout 2 bash -c 'echo > /dev/tcp/192.168.1.1/6006'")
+        box.wait_until_succeeds(
+            f"curl -skf -H 'Authorization: Bearer {token}' -H 'Content-Type: application/json'"
+            " -d '{\"topics\": [{\"capability\": \"voice.v1\", \"topic\": \"status\", \"after\": \"\"}]}'"
+            " https://${site}/liton/v1/poll | jq -e '.topics[0].events[0].Status.stt == \"Ready\"'",
+            timeout=120,
+        )
 
     with subtest("Caddy serves a project with a port under /NAME/"):
         box.wait_for_unit("caddy.service")

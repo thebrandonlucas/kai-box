@@ -58,6 +58,20 @@ let
         | jq -er .token
     '';
   };
+  # Dictation's speech engine, as liton's rig/speech runs it: sherpa-onnx's
+  # server with Parakeet TDT 0.6B v2 (int8, CC-BY-4.0), the model's files
+  # alone out of its release archive.
+  parakeet = pkgs.runCommand "sherpa-onnx-nemo-parakeet-tdt-0.6b-v2-int8" {
+    src = pkgs.fetchurl {
+      url = "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-nemo-parakeet-tdt-0.6b-v2-int8.tar.bz2";
+      sha256 = "6fc4426b54aa549a0019b8a75b8dea59164e71790a37ac56a045ad57f915f714";
+    };
+  } ''
+    mkdir -p $out
+    tar -xjf $src --strip-components=1 -C $out \
+      sherpa-onnx-nemo-parakeet-tdt-0.6b-v2-int8/{README.md,tokens.txt,encoder.int8.onnx,decoder.int8.onnx,joiner.int8.onnx}
+  '';
+  speechPort = 6006;
 in
 {
   options.kaiBox.liton = {
@@ -69,6 +83,15 @@ in
       type = lib.types.strMatching "([0-9a-f]{64})?";
       default = "";
       description = "The owner's Nostr public key, 64 hex digits, or none.";
+    };
+    speech = lib.mkOption {
+      type = lib.types.bool;
+      default = true;
+      description = ''
+        Dictation in Liton's composers (voice.v1): a speech engine on the box,
+        sherpa-onnx with Parakeet, about 1.2 GB of memory, which audio never
+        leaves. Roles with voice.v1, as the client's staff and admin, get a mic.
+      '';
     };
   };
 
@@ -91,6 +114,36 @@ in
       setupFile = pkgs.writeText "liton.setup.json" (builtins.toJSON setup);
       # Rooms are the relay's alone, without the mock's scripted ones.
       extraEnvironment.LITON_MOCK = "off";
+      stt = lib.mkIf cfg.speech "sherpa=ws://127.0.0.1:${toString speechPort}";
+    };
+
+    # sherpa-onnx's server listens on every interface, with no option to say
+    # otherwise, so systemd lets it talk to this machine alone.
+    systemd.services.liton-speech = lib.mkIf cfg.speech {
+      description = "Liton's dictation (Parakeet via sherpa-onnx)";
+      wantedBy = [ "multi-user.target" ];
+      before = [ "liton.service" ];
+      serviceConfig = {
+        ExecStart = lib.concatStringsSep " " [
+          "${pkgs.sherpa-onnx}/bin/sherpa-onnx-offline-websocket-server"
+          "--port=${toString speechPort}"
+          "--num-threads=2"
+          "--model-type=nemo_transducer"
+          "--tokens=${parakeet}/tokens.txt"
+          "--encoder=${parakeet}/encoder.int8.onnx"
+          "--decoder=${parakeet}/decoder.int8.onnx"
+          "--joiner=${parakeet}/joiner.int8.onnx"
+        ];
+        DynamicUser = true;
+        Restart = "always";
+        RestartSec = 5;
+        IPAddressAllow = "localhost";
+        IPAddressDeny = "any";
+        MemoryMax = "2G";
+        NoNewPrivileges = true;
+        PrivateDevices = true;
+        ProtectHome = true;
+      };
     };
     # The daemon exits 143 on SIGTERM, which would make every stop, a
     # switch's restart included, a failure. Liton's module should say so.
@@ -105,7 +158,7 @@ in
     # Its state directory is a DynamicUser's, under /var/lib/private.
     kaiBox.backup.services.liton = [ "/var/lib/private/liton" ];
     kaiBox.backup.loads."liton.sql" = "rm -f ${database} ${database}-wal ${database}-shm && ${pkgs.sqlite}/bin/sqlite3 ${database} && chown --reference=/var/lib/private/liton ${database}";
-    kaiBox.status.services = [ "liton" ];
+    kaiBox.status.services = [ "liton" ] ++ lib.optional cfg.speech "liton-speech";
     environment.etc."kai/status.d/liton.json".text = builtins.toJSON {
       version = liton.package.version;
       inherit (cfg) owner;

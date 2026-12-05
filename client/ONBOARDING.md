@@ -165,6 +165,8 @@ committed; `unset` drops it from the shell afterwards.
   `staff`, `agent` for room agents, and `vendor` for the
   builders' Liton. Change it in a Liton checkout at the commit the box
   runs, as its header says, and commit the `liton.setup.json` it gives.
+  Staff and admins dictate with the mic in each composer: the box
+  transcribes it itself (`liton-speech`), so audio never leaves it.
 
   Sign in first, as the owner, an operator no one can remove, whom Liton
   makes at its first start. On the box, `liton pair` prints the owner's

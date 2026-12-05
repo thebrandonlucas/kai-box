@@ -162,7 +162,7 @@ committed; `unset` drops it from the shell afterwards.
   `https://<slug>-box.<tailnet>/`, for devices on the tailnet alone. The
   decks and roles are `Litonfile.roc`'s: Rooms, Inbox, Tickets and
   Feedback; `admin` (the office manager, who invites and removes staff),
-  `staff`, `agent` and `clerk` for room agents, and `vendor` for the
+  `staff`, `agent` for room agents, and `vendor` for the
   builders' Liton. Change it in a Liton checkout at the commit the box
   runs, as its header says, and commit the `liton.setup.json` it gives.
 
@@ -193,22 +193,27 @@ committed; `unset` drops it from the shell afterwards.
 
 - [ ] **9. Room agents.** In Settings → People, **Add agent**: name it
   (such as Bob), pick its rooms, the `office` workspace, Claude and its
-  model, and its instructions. Give it the `clerk` role if it should file
-  and work the office's tickets when asked, or `agent` to answer in rooms
-  alone. Mention it in a room (`@Bob …`) and it answers in the thread. On
+  model, and its instructions. Its role, `agent`, answers in its rooms
+  and files and works the office's tickets when asked, Feedback's
+  included. Mention it in a room (`@Bob …`) and it answers in the thread. On
   its page pick who approves its replies first, if anyone; they wait in
   that role's Inbox.
 
 - [ ] **10. Feedback.** Staff report problems with Liton itself in the
-  Feedback deck, the box's Feedback project. To have it reach your own
-  Liton, make it an agent invite on the box:
+  Feedback deck, the box's Feedback project, or ask a room agent to file
+  it there. `aion customer up` hands it to your own Liton when aion's
+  `liton` credential file names it (see aion's README); otherwise, or to
+  hand it over again:
 
   ```sh
-  ssh root@<slug>-box liton invite --agent --role vendor "Builders' liton"
+  aion customer feedback <slug>
   ```
 
-  and add the box under Settings → Hosts in your Liton with the token the
-  link gives. The `vendor` role keeps it to Feedback's tickets.
+  Your Liton then lists the box under Settings → Hosts, its feedback on
+  the Customer feedback Board, and tells the box's tickets which of yours
+  tracks each, and how it goes. The `vendor` role it holds keeps it to
+  Feedback's tickets. By hand: `ssh root@<slug>-box kai-box-vendor-token`
+  prints a token to add the box with under Settings → Hosts.
 
 ## Later
 

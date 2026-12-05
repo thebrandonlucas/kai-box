@@ -27,6 +27,12 @@
 #
 # Root's shell has LITON_DB and LITON_URL set, so `liton pair` writes a
 # pairing code into the daemon's database and prints a link on the site.
+#
+# `kai-box-vendor-token` prints a new token of the role `vendor`, which
+# keeps it to the box's Feedback tickets, for the builders' Liton to
+# follow them with, as `aion customer feedback` does: it signs root's
+# `liton` in as the owner if it isn't, makes an agent invite and redeems
+# it on the box. Each run makes a new vendor, so run it once per handover.
 { config, lib, pkgs, ... }:
 let
   cfg = config.kaiBox.liton;
@@ -34,6 +40,24 @@ let
   site = config.kaiBox.routes.site;
   database = "/var/lib/liton/liton.db";
   setup = lib.importJSON cfg.setupFile // { inherit (cfg) owner; };
+  vendorToken = pkgs.writeShellApplication {
+    name = "kai-box-vendor-token";
+    runtimeInputs = [ liton.package pkgs.curl pkgs.jq ];
+    text = ''
+      # The daemon itself, which answers its loopback name too.
+      export LITON_URL=http://${liton.host}:${toString liton.port} LITON_DB=${database}
+      invite() { liton invite --agent --role vendor "Builders' liton" 2>/dev/null | head -n 1; }
+      link=$(invite) || link=""
+      if [[ $link != *"#invite="* ]]; then
+        # Root's CLI isn't signed in, or its token is from an earlier box.
+        liton login "$(liton pair | head -n 1)" >/dev/null
+        link=$(invite)
+      fi
+      jq -n --arg secret "''${link##*#invite=}" '{secret: $secret, token: true}' \
+        | curl -sSf -X POST -H 'Content-Type: application/json' --data @- "$LITON_URL/liton/v1/invite" \
+        | jq -er .token
+    '';
+  };
 in
 {
   options.kaiBox.liton = {
@@ -75,7 +99,7 @@ in
     environment.variables = {
       LITON_DB = database;
     } // lib.optionalAttrs (site != null) { LITON_URL = "https://${site}"; };
-    environment.systemPackages = [ pkgs.sqlite ];
+    environment.systemPackages = [ pkgs.sqlite vendorToken ];
 
     kaiBox.backup.dumps."liton.sql" = "${pkgs.sqlite}/bin/sqlite3 -readonly ${database} .dump";
     # Its state directory is a DynamicUser's, under /var/lib/private.

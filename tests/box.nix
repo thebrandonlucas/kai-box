@@ -155,7 +155,16 @@ pkgs.testers.runNixOSTest {
         ).strip()
         box.succeed(f"curl -skf -H 'Authorization: Bearer {token}' https://${site}/liton/v1/manifest | jq -e '.access.role == \"operator\"'")
         setup = box.succeed("systemctl show -P Environment liton | tr ' ' '\\n' | sed -n 's/^LITON_SETUP=//p'").strip()
-        box.succeed(f"jq -e '[.roles[].name] == [\"admin\", \"staff\", \"agent\", \"vendor\", \"clerk\"] and .projects == [{{\"name\": \"Feedback\", \"prefix\": \"FB\"}}]' {setup}")
+        box.succeed(f"jq -e '[.roles[].name] == [\"admin\", \"staff\", \"agent\", \"vendor\"] and .projects == [{{\"name\": \"Feedback\", \"prefix\": \"FB\"}}]' {setup}")
+        box.succeed(f"jq -e '.roles[] | select(.name == \"agent\") | .capabilities == [\"rooms.v1\", \"tickets.v1\"]' {setup}")
+
+    with subtest("kai-box-vendor-token gives a token kept to Feedback's tickets, each run a new one"):
+        vendor = box.succeed("kai-box-vendor-token").strip()
+        again = box.succeed("kai-box-vendor-token").strip()
+        assert vendor and again and vendor != again
+        for given in [vendor, again]:
+            box.succeed(f"curl -skf -H 'Authorization: Bearer {given}' https://${site}/liton/v1/manifest | jq -e '.access.role == \"vendor\"'")
+        box.succeed("test \"$(sqlite3 /var/lib/liton/liton.db \"SELECT count(*) FROM persons WHERE role = 'vendor';\")\" = 2")
 
     with subtest("Caddy serves a project with a port under /NAME/"):
         box.wait_for_unit("caddy.service")

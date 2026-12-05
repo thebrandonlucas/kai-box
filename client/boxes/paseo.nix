@@ -42,6 +42,9 @@ in
       pkgs.git
       pkgs.bash
       pkgs.coreutils
+      # Paseo runs `ps --ppid` when a session's turn ends, and crashes, with
+      # every session's turn, when it can't.
+      pkgs.procps
     ];
     environment = {
       PASEO_HOME = home;

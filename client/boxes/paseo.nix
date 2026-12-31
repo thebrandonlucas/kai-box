@@ -4,14 +4,16 @@
 # shares a password with it (the paseo-env secret, PASEO_PASSWORD=…).
 { config, lib, pkgs, inputs, ... }:
 let
-  paseo = pkgs.callPackage ../pkgs/paseo.nix { };
+  # Paseo and Claude Code from the claude input's newer nixpkgs, for
+  # current models: Paseo lists a Claude model only when its manifest knows
+  # it and Claude Code is new enough to run it (Opus 5.6: Paseo 0.22 and
+  # Claude Code 2.1.354). `kai update claude` moves both.
+  unstable = import inputs.claude {
+    inherit (pkgs.stdenv.hostPlatform) system;
+    config.allowUnfreePredicate = package: lib.getName package == "claude-code";
+  };
+  inherit (unstable) paseo claude-code;
   home = "/var/lib/paseo";
-  # Claude Code from the claude input's newer nixpkgs, for current models.
-  claude-code =
-    (import inputs.claude {
-      inherit (pkgs.stdenv.hostPlatform) system;
-      config.allowUnfreePredicate = package: lib.getName package == "claude-code";
-    }).claude-code;
 in
 {
   users.users.paseo = {

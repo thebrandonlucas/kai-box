@@ -60,16 +60,18 @@ let
   };
   # Dictation's speech engine, as liton's rig/speech runs it: sherpa-onnx's
   # server with Parakeet TDT 0.6B v2 (int8, CC-BY-4.0), the model's files
-  # alone out of its release archive.
+  # alone out of its release archive. The archive was replaced in place
+  # (2026-12), its encoder re-exported with its weights in a file beside it,
+  # encoder.int8.weights, which the encoder loads from its own directory.
   parakeet = pkgs.runCommand "sherpa-onnx-nemo-parakeet-tdt-0.6b-v2-int8" {
     src = pkgs.fetchurl {
       url = "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-nemo-parakeet-tdt-0.6b-v2-int8.tar.bz2";
-      sha256 = "6fc4426b54aa549a0019b8a75b8dea59164e71790a37ac56a045ad57f915f714";
+      sha256 = "32138e576b4f074155bb3c51f3a7c242c741948b5fce2c6e670cfbf43ccd4775";
     };
   } ''
     mkdir -p $out
     tar -xjf $src --strip-components=1 -C $out \
-      sherpa-onnx-nemo-parakeet-tdt-0.6b-v2-int8/{README.md,tokens.txt,encoder.int8.onnx,decoder.int8.onnx,joiner.int8.onnx}
+      sherpa-onnx-nemo-parakeet-tdt-0.6b-v2-int8/{README.md,tokens.txt,encoder.int8.onnx,encoder.int8.weights,decoder.int8.onnx,joiner.int8.onnx}
   '';
   speechPort = 6006;
 in
